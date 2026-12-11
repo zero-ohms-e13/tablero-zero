@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { Icon } from './Icon';
-import { FilaMarca } from './Marca';
+import { FilaMarca, Wordmark } from './Marca';
 import { chipFecha, LETRAS_SEMANA, semanaDe, claveDia, type TonoFecha } from '../lib/fechas';
 import type { Area } from '../lib/tipos';
 
@@ -317,7 +317,7 @@ export function BottomNav() {
     </NavLink>
   );
   return (
-    <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 mx-auto grid max-w-[480px] grid-cols-5 border-t border-linea bg-white px-2 pt-1.5" style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}>
+    <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 mx-auto grid max-w-[480px] grid-cols-5 border-t border-linea bg-white px-2 pt-1.5 md:hidden" style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}>
       {item('/', 'tablero', 'Mi tablero', true)}
       {item('/area', 'equipo', 'Mi área')}
       {item('/materiales', 'documento', 'Materiales')}
@@ -327,12 +327,57 @@ export function BottomNav() {
   );
 }
 
-/** Contenedor de pantallas de celular (390 px de diseño; centrado en pantallas anchas). */
-export function PantallaCel({ children, conNav = true }: { children: ReactNode; conNav?: boolean }) {
+/** Menú del alumno en tableta y computadora (en celular va la barra inferior). */
+function MenuAlumno() {
+  const item = (to: string, icono: string, texto: string, end = false) => (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        `flex items-center gap-3 rounded-[10px] px-3.5 py-[11px] text-[15px] no-underline ${isActive ? 'bg-ambar font-semibold text-vino-oscuro hover:text-vino-oscuro' : 'text-crema hover:bg-crema/10 hover:text-crema'}`
+      }
+    >
+      <Icon name={icono} size={20} />
+      {texto}
+    </NavLink>
+  );
   return (
-    <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-fondo" style={{ paddingBottom: conNav ? 96 : 24 }}>
-      {children}
-      {conNav && <BottomNav />}
+    <aside className="sticky top-0 hidden h-screen flex-col gap-6 bg-vino px-4 py-6 text-crema md:flex" style={{ paddingTop: 'max(24px, env(safe-area-inset-top))' }}>
+      <div className="flex flex-col gap-2 px-1.5">
+        <Wordmark />
+        <span className="text-xs opacity-85">Tablero Zero</span>
+      </div>
+      <nav aria-label="Principal" className="flex flex-col gap-1">
+        {item('/', 'tablero', 'Mi tablero', true)}
+        {item('/area', 'equipo', 'Mi área')}
+        {item('/bitacora', 'editar', 'Bitácora')}
+        {item('/materiales', 'documento', 'Materiales')}
+        {item('/logros', 'trofeo', 'Logros')}
+        {item('/perfil', 'persona', 'Perfil')}
+      </nav>
+    </aside>
+  );
+}
+
+/**
+ * Contenedor de las pantallas del alumno. Celular: diseño de 390 px con barra inferior.
+ * Tableta y computadora (≥768 px): menú lateral y contenido más ancho (hasta 860 px).
+ */
+export function PantallaCel({ children, conNav = true }: { children: ReactNode; conNav?: boolean }) {
+  if (!conNav) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-fondo pb-6 md:max-w-[860px]">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div className="min-h-screen bg-fondo md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+      <MenuAlumno />
+      <div className="mx-auto flex w-full max-w-[480px] flex-col pb-24 md:max-w-[860px] md:px-6 md:pb-10">
+        {children}
+      </div>
+      <BottomNav />
     </div>
   );
 }

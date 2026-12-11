@@ -95,7 +95,7 @@ export default function Materiales() {
       <div className="flex flex-col gap-4 px-4 pt-4">{filtros}{feed}</div>
       <button
         onClick={() => setNueva(true)}
-        className="fixed bottom-[92px] right-[max(18px,calc(50vw-222px))] z-30 flex h-14 items-center gap-2 rounded-[18px] bg-ambar px-5 font-semibold text-vino-oscuro shadow-[0_8px_20px_rgba(89,2,2,.25)] transition-transform duration-150 active:scale-95"
+        className="fixed bottom-[92px] right-[max(18px,calc(50vw-222px))] z-30 md:bottom-8 md:right-8 flex h-14 items-center gap-2 rounded-[18px] bg-ambar px-5 font-semibold text-vino-oscuro shadow-[0_8px_20px_rgba(89,2,2,.25)] transition-transform duration-150 active:scale-95"
       >
         <Icon name="mas" size={20} /> Publicar
       </button>

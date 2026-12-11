@@ -79,7 +79,7 @@ export default function MiArea() {
       {lider && (
         <Link
           to={`/tarea/nueva?area=${areaId}`}
-          className="fixed bottom-[92px] right-[max(18px,calc(50vw-222px))] z-30 flex h-14 items-center gap-2 rounded-[18px] bg-ambar px-5 font-titulo text-base font-bold text-vino-oscuro no-underline shadow-[0_6px_18px_rgba(89,2,2,.25)] hover:text-vino-oscuro"
+          className="fixed bottom-[92px] right-[max(18px,calc(50vw-222px))] z-30 md:bottom-8 md:right-8 flex h-14 items-center gap-2 rounded-[18px] bg-ambar px-5 font-titulo text-base font-bold text-vino-oscuro no-underline shadow-[0_6px_18px_rgba(89,2,2,.25)] hover:text-vino-oscuro"
         >
           <Icon name="mas" /> Nueva tarea
         </Link>
