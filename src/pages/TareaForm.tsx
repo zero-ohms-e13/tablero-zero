@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Alerta, Avatar, Boton, Cargando, HeaderVino, Sheet, claseCampo, useToast } from '../components/ui';
-import { cargaPorPersona, nuevoId, useAreas, useGuardarTarea, useMembresias, useMetas, usePerfiles, useTareaDetalle, useTareas, type TareaForm as Form } from '../lib/datos';
+import { cargaPorPersona, nuevoId, useAreas, useGuardarTarea, useMembresias, useMetas, usePerfiles, useSubareas, useTareaDetalle, useTareas, type TareaForm as Form } from '../lib/datos';
 import { aInputLocal, deInputLocal } from '../lib/fechas';
 import { useSesion } from '../lib/sesion';
 import type { Robot } from '../lib/tipos';
@@ -17,6 +17,7 @@ export default function TareaForm() {
   const { data: metas = [] } = useMetas();
   const { data: perfiles = [] } = usePerfiles();
   const { data: membresias = [] } = useMembresias();
+  const { data: subareas = [] } = useSubareas();
   const { data: tareas = [] } = useTareas();
   const detalle = useTareaDetalle(id);
   const guardar = useGuardarTarea();
@@ -33,7 +34,7 @@ export default function TareaForm() {
       const t = detalle.data?.tarea;
       if (!t) return;
       setF({
-        id: t.id, version: t.actualizada_at, titulo: t.titulo, para_que_sirve: t.para_que_sirve, area_id: t.area_id, meta_id: t.meta_id, robot: t.robot,
+        id: t.id, version: t.actualizada_at, titulo: t.titulo, para_que_sirve: t.para_que_sirve, area_id: t.area_id, subarea_id: t.subarea_id ?? null, meta_id: t.meta_id, robot: t.robot,
         fecha_limite: t.fecha_limite, herramienta_url: t.herramienta_url, responsables: t.tarea_responsables.map((r) => r.usuario_id),
         pasos: t.tarea_pasos.map((p) => ({ id: p.id, texto: p.texto, hecho: p.hecho })),
       });
@@ -41,8 +42,9 @@ export default function TareaForm() {
       const pedida = params.get('area');
       const area = pedida && misAreasGestion.includes(pedida) ? pedida : misAreasGestion[0];
       const pre = params.get('para');
+      const sub = params.get('subarea');
       setF({
-        nuevo_id: nuevoId(), titulo: '', para_que_sirve: '', area_id: area, meta_id: null, robot: 'VEX', fecha_limite: null, herramienta_url: null,
+        nuevo_id: nuevoId(), titulo: '', para_que_sirve: '', area_id: area, subarea_id: sub || null, meta_id: null, robot: 'VEX', fecha_limite: null, herramienta_url: null,
         responsables: pre ? [pre] : [], pasos: [{ id: nuevoId(), texto: '' }, { id: nuevoId(), texto: '' }, { id: nuevoId(), texto: '' }],
       });
     }
@@ -53,8 +55,13 @@ export default function TareaForm() {
   const carga = useMemo(() => cargaPorPersona(tareas.filter((t) => t.id !== id)), [tareas, id]);
   const integrantes = useMemo(() => {
     if (!f) return [];
-    const ids = membresias.filter((m) => m.area_id === f.area_id).map((m) => m.usuario_id);
-    return perfiles.filter((p) => ids.includes(p.id) && p.activo).sort((a, b) => (carga[a.id] ?? 0) - (carga[b.id] ?? 0));
+    const del = membresias.filter((m) => m.area_id === f.area_id);
+    const ids = del.map((m) => m.usuario_id);
+    // Con subárea elegida, primero quienes son de esa subárea; luego por carga.
+    const deSub = (uid: string) => (f.subarea_id && del.some((m) => m.usuario_id === uid && m.subarea_id === f.subarea_id) ? 0 : 1);
+    return perfiles
+      .filter((p) => ids.includes(p.id) && p.activo)
+      .sort((a, b) => deSub(a.id) - deSub(b.id) || (carga[a.id] ?? 0) - (carga[b.id] ?? 0));
   }, [f, membresias, perfiles, carga]);
 
   if (!esCoach && areasLider.length === 0) return <Navigate to="/" replace />;
@@ -62,6 +69,7 @@ export default function TareaForm() {
 
   const area = areas.find((a) => a.id === f.area_id);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
+  const subsArea = subareas.filter((s) => s.area_id === f.area_id);
   const metasArea = metas.filter((m) => m.areas.length === 0 || m.areas.includes(f.area_id) || m.id === f.meta_id);
   const persona = (uid: string) => perfiles.find((p) => p.id === uid);
 
@@ -108,8 +116,17 @@ export default function TareaForm() {
         {misAreasGestion.length > 1 && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="f-area" className="text-[13px] font-semibold text-vino">Área</label>
-            <select id="f-area" value={f.area_id} onChange={(e) => setF({ ...f, area_id: e.target.value, responsables: [], meta_id: null })} className={claseCampo}>
+            <select id="f-area" value={f.area_id} onChange={(e) => setF({ ...f, area_id: e.target.value, subarea_id: null, responsables: [], meta_id: null })} className={claseCampo}>
               {areas.filter((a) => misAreasGestion.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+            </select>
+          </div>
+        )}
+        {subsArea.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="f-subarea" className="text-[13px] font-semibold text-vino">Subárea</label>
+            <select id="f-subarea" value={f.subarea_id ?? ''} onChange={(e) => set('subarea_id', e.target.value || null)} className={claseCampo}>
+              <option value="">Toda el área</option>
+              {subsArea.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
             </select>
           </div>
         )}

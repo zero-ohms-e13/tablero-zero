@@ -5,7 +5,7 @@ import { EditarNombre, LayoutCoach } from '../components/Coach';
 import { Icon } from '../components/Icon';
 import { Wordmark } from '../components/Marca';
 import { Alerta, Avatar, Boton, Campo, Cargando, Sheet, claseCampo, useToast } from '../components/ui';
-import { admin, useAreas, useMembresias, usePerfiles, useSolicitudes, useTutores, type Ficha } from '../lib/datos';
+import { admin, useAreas, useMembresias, usePerfiles, useSolicitudes, useSubareas, useTutores, type Ficha } from '../lib/datos';
 import { passwordTemporal, usuarioDesdeNombre } from '../lib/cuentas';
 import { fechaLarga } from '../lib/fechas';
 import { useSesion } from '../lib/sesion';
@@ -22,6 +22,7 @@ export default function Cuentas() {
   const { data: perfiles = [], isLoading } = usePerfiles();
   const { data: areas = [] } = useAreas();
   const { data: membresias = [] } = useMembresias();
+  const { data: subareas = [] } = useSubareas();
   const { data: vinculos = [] } = useTutores();
   const { data: solicitudes = [] } = useSolicitudes(true);
   const { data: bloqueos = [] } = useQuery({
@@ -128,7 +129,14 @@ export default function Cuentas() {
                 <tbody>
                   {lista.map((p) => {
                     const e = estado(p);
-                    const misAreas = membresias.filter((m) => m.usuario_id === p.id).map((m) => areas.find((a) => a.id === m.area_id)).filter(Boolean);
+                    const misAreas = membresias
+                      .filter((m) => m.usuario_id === p.id)
+                      .map((m) => {
+                        const a = areas.find((x) => x.id === m.area_id);
+                        const s = subareas.find((x) => x.id === m.subarea_id);
+                        return a ? { ...a, nombre: s ? `${a.nombre} · ${s.nombre}` : a.nombre } : undefined;
+                      })
+                      .filter(Boolean);
                     return (
                       <tr key={p.id}>
                         <td className="border-b border-[#F0E4CC] px-2 py-3 text-sm"><span className="flex items-center gap-2.5"><Avatar iniciales={p.iniciales} color={p.color} size={32} /><strong className="whitespace-nowrap">{p.nombre_visible}</strong></span></td>
@@ -368,6 +376,7 @@ function Acciones({ perfil, onCerrar, alumnos, tutores, vinculos, puedeBorrar, o
       {vista === 'menu' && (
         <div className="flex flex-col gap-2">
           <Boton variante="fantasma" onClick={() => setVista('nombre')}><Icon name="editar" size={18} /> Cambiar nombre visible</Boton>
+          {esAlumno && <SubareasDeAlumno usuarioId={perfil.id} />}
           {(esAlumno || perfil.rol_global === 'tutor') && (
             <Boton variante="fantasma" onClick={() => setVista('vincular')}><Icon name="enlace" size={18} /> {esAlumno ? 'Vincular tutor' : 'Vincular a otro alumno'}</Boton>
           )}
@@ -443,5 +452,46 @@ export function Fichas({ fichas, onCerrar }: { fichas: Ficha[] | null; onCerrar:
         <Boton className="flex-grow" onClick={onCerrar}>Listo, ya las anoté</Boton>
       </div>
     </Sheet>
+  );
+}
+
+/** Coach: en qué subárea está el alumno dentro de cada área que tenga subáreas. Se guarda al elegir. */
+function SubareasDeAlumno({ usuarioId }: { usuarioId: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data: areas = [] } = useAreas();
+  const { data: membresias = [] } = useMembresias();
+  const { data: subareas = [] } = useSubareas();
+  const [guardando, setGuardando] = useState<string | null>(null);
+  const filas = membresias.filter((m) => m.usuario_id === usuarioId && subareas.some((s) => s.area_id === m.area_id));
+  if (!filas.length) return null;
+
+  async function cambiar(areaId: string, subareaId: string) {
+    setGuardando(areaId);
+    const r = await supabase.from('membresias').update({ subarea_id: subareaId || null }).eq('usuario_id', usuarioId).eq('area_id', areaId).select('usuario_id');
+    setGuardando(null);
+    if (r.error || !r.data?.length) {
+      toast({ tipo: 'error', titulo: 'No se cambió.', texto: r.error?.message ?? 'Revisa tu conexión e intenta de nuevo.' });
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ['membresias'] });
+    toast({ titulo: 'Subárea guardada.' });
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-campo border border-linea bg-white p-3">
+      {filas.map((m) => {
+        const a = areas.find((x) => x.id === m.area_id);
+        return (
+          <div key={m.area_id} className="flex flex-col gap-1.5">
+            <label htmlFor={`sub-${m.area_id}`} className="text-[13px] font-semibold text-vino">Subárea en {a?.nombre}</label>
+            <select id={`sub-${m.area_id}`} value={m.subarea_id ?? ''} disabled={guardando === m.area_id} onChange={(e) => void cambiar(m.area_id, e.target.value)} className={claseCampo}>
+              <option value="">Sin subárea (toda el área)</option>
+              {subareas.filter((s) => s.area_id === m.area_id).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </select>
+          </div>
+        );
+      })}
+    </div>
   );
 }

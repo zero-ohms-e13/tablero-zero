@@ -17,7 +17,9 @@ export type Perfil = {
 };
 
 export type Area = { id: string; nombre: string; color: string; color_claro: string; icono: string; orden: number };
-export type Membresia = { usuario_id: string; area_id: string; es_lider: boolean };
+export type Membresia = { usuario_id: string; area_id: string; es_lider: boolean; subarea_id?: string | null };
+/** Grupo dentro de un área (p. ej. Logística → Redes Sociales). Organiza y filtra; no cambia permisos. */
+export type Subarea = { id: string; area_id: string; nombre: string; orden: number };
 
 export type Meta = {
   id: string;
@@ -36,6 +38,7 @@ export type Tarea = {
   titulo: string;
   para_que_sirve: string;
   area_id: string;
+  subarea_id?: string | null;
   meta_id: string | null;
   robot: Robot;
   estado: Estado;

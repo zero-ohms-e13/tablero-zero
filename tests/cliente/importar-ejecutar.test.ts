@@ -24,7 +24,8 @@ const hoja: Hoja = {
 
 /** Base simulada: guarda lo que se crea y responde como la app (admin-accounts devuelve fichas). */
 function base(fallar: { cuenta?: string; tarea?: string; registro?: string; ocupar?: string; perder?: string } = {}) {
-  const db: Existentes = { areas: [{ id: 'a-prog', nombre: 'Programación' }], perfiles: [], membresias: [], tutorias: [], tareas: [] };
+  const db: Existentes = { areas: [{ id: 'a-prog', nombre: 'Programación' }], perfiles: [], membresias: [], tutorias: [], tareas: [], subareas: [] };
+  const subareaDeTarea = new Map<string, string | null>();
   const llamadas: string[] = [];
   const solicitudes = new Map<string, { usuario_id: string; usuario: string; rol: string }>(); // idempotencia de admin-accounts
   const registros: Record<string, unknown>[] = [];
@@ -60,6 +61,18 @@ function base(fallar: { cuenta?: string; tarea?: string; registro?: string; ocup
       llamadas.push(`asignar:${u}:${a}:${l}`);
       db.membresias = db.membresias.filter((m) => !(m.usuario_id === u && m.area_id === a)).concat({ usuario_id: u, area_id: a, es_lider: l });
     },
+    crearSubarea: async (x) => {
+      llamadas.push(`subarea:${x.nombre}`);
+      const id = `s-${++n}`;
+      db.subareas!.push({ id, area_id: x.area_id, nombre: x.nombre });
+      return id;
+    },
+    ponerSubarea: async (u, a, sid) => {
+      llamadas.push(`ponerSubarea:${u}:${sid}`);
+      const m = db.membresias.find((x) => x.usuario_id === u && x.area_id === a);
+      if (!m) throw new Error('No se encontró su asignación al área.');
+      m.subarea_id = sid;
+    },
     vincularTutor: async (t, a) => {
       llamadas.push(`tutor:${t}:${a}`);
       db.tutorias.push({ tutor_id: t, alumno_id: a });
@@ -69,6 +82,7 @@ function base(fallar: { cuenta?: string; tarea?: string; registro?: string; ocup
       if (fallar.tarea === p.titulo) throw new Error('conflicto simulado');
       if (!db.tareas.some((t) => t.id === p.id)) db.tareas.push({ id: String(p.id), titulo: String(p.titulo), area_id: String(p.area_id) });
       responsablesDe.set(String(p.titulo), p.responsables as string[]);
+      subareaDeTarea.set(String(p.titulo), (p.subarea_id as string | null) ?? null);
     },
     existentes: async () => structuredClone(db),
     registrar: async (etapa, resumen) => {
@@ -83,7 +97,7 @@ function base(fallar: { cuenta?: string; tarea?: string; registro?: string; ocup
     for (const id of ids) if (solicitudes.has(id)) r[id] = [solicitudes.get(id)!];
     return r;
   };
-  return { db, deps, llamadas, registros, responsablesDe, altasPrevias };
+  return { db, deps, llamadas, registros, responsablesDe, altasPrevias, subareaDeTarea };
 }
 
 describe('Importar · ejecución por etapas', async () => {
@@ -122,7 +136,7 @@ describe('Importar · ejecución por etapas', async () => {
     expect([...plan2.areas, ...plan2.cuentas, ...plan2.tareas].every((x) => x.estado === 'existente')).toBe(true);
     const r = await ejecutar(plan2, deps);
     expect(llamadas.filter((x) => /^(area|cuenta|tarea|tutor):/.test(x))).toEqual([]);
-    expect(r.creados).toEqual({ areas: [], cuentas: [], asignaciones: [], tutorias: [], tareas: [] });
+    expect(r.creados).toEqual({ areas: [], subareas: [], cuentas: [], asignaciones: [], tutorias: [], tareas: [] });
   });
 
   it('una fila que falla no detiene las demás; reintentar termina lo que faltó sin duplicar', async () => {
@@ -216,5 +230,60 @@ describe('Importar · ejecución por etapas', async () => {
     const r = await ejecutar(await revisar(hoja, await leer()), deps);
     expect(r.fichas.map((f) => f.usuario).sort()).toEqual(['ana.l', 'diego.p', 'tutor.diego.p']);
     expect(r.creados.tareas).toHaveLength(2);
+  });
+});
+
+describe('Importar · subáreas', async () => {
+  const conLogistica: Hoja = {
+    areas: [{ clave_area: 'LOG', nombre: 'Logística' }],
+    cuentas: [
+      { clave_persona: 'ALU-10', nombre_visible: 'Sofía Ramos', usuario_deseado: 'sofia.r', rol: 'alumno' },
+      { clave_persona: 'ALU-11', nombre_visible: 'Iván Cruz', usuario_deseado: 'ivan.c', rol: 'alumno' },
+    ],
+    asignaciones: [
+      { clave_persona: 'ALU-10', clave_area: 'LOG', rol_en_area: 'lider', subarea: 'Redes Sociales' },
+      { clave_persona: 'ALU-11', clave_area: 'LOG', rol_en_area: '', subarea: 'redes sociales' },
+    ],
+    tutorias: [],
+    tareas: [
+      { clave_tarea: 'TAR-10', titulo: 'Publicar avance', clave_area: 'LOG', responsables: 'ALU-11', fecha_limite: '', robot: 'FTC', descripcion_opcional: '', pasos: '', subarea: 'Redes  Sociales' },
+      { clave_tarea: 'TAR-11', titulo: 'Ordenar el portafolio', clave_area: 'LOG', responsables: 'ALU-10', fecha_limite: '', robot: 'FTC', descripcion_opcional: '', pasos: '', subarea: 'Notebook/Portafolio' },
+      { clave_tarea: 'TAR-12', titulo: 'Inventario de piezas', clave_area: 'LOG', responsables: 'ALU-10', fecha_limite: '', robot: 'FTC', descripcion_opcional: '', pasos: '' },
+    ],
+  };
+
+  it('crea cada subárea una vez (sin importar mayúsculas o espacios), pone a los integrantes y a las tareas', async () => {
+    const { db, deps, subareaDeTarea } = base();
+    const plan = await revisar(conLogistica, await deps.existentes());
+    expect(plan.bloquea).toBe(false);
+    expect(plan.subareas.map((x) => x.nombre)).toEqual(['Redes Sociales', 'Notebook/Portafolio']);
+    const r = await ejecutar(plan, deps);
+    expect(r.fallos).toEqual([]);
+    expect(r.creados.subareas).toEqual(['Redes Sociales', 'Notebook/Portafolio']);
+    const sub = (n: string) => db.subareas!.find((x) => x.nombre === n)!.id;
+    const id = (u: string) => db.perfiles.find((p) => p.usuario === u)!.id;
+    expect(db.membresias.find((m) => m.usuario_id === id('sofia.r'))).toMatchObject({ es_lider: true, subarea_id: sub('Redes Sociales') });
+    expect(db.membresias.find((m) => m.usuario_id === id('ivan.c'))?.subarea_id).toBe(sub('Redes Sociales'));
+    expect(subareaDeTarea.get('Publicar avance')).toBe(sub('Redes Sociales'));
+    expect(subareaDeTarea.get('Ordenar el portafolio')).toBe(sub('Notebook/Portafolio'));
+    expect(subareaDeTarea.get('Inventario de piezas')).toBeNull();
+  });
+
+  it('repetir la carga no duplica subáreas', async () => {
+    const { db, deps } = base();
+    await ejecutar(await revisar(conLogistica, await deps.existentes()), deps);
+    const plan2 = await revisar(conLogistica, await deps.existentes());
+    expect(plan2.subareas.every((x) => x.estado === 'existente')).toBe(true);
+    const r2 = await ejecutar(plan2, deps);
+    expect(r2.creados.subareas).toEqual([]);
+    expect(db.subareas).toHaveLength(2);
+  });
+
+  it('una subárea con nombre muy corto bloquea la carga', async () => {
+    const { deps } = base();
+    const mala = { ...conLogistica, tareas: [{ ...conLogistica.tareas[0], subarea: 'R' }] };
+    const plan = await revisar(mala, await deps.existentes());
+    expect(plan.bloquea).toBe(true);
+    expect(plan.problemas.some((p) => /subárea «R»/.test(p.mensaje))).toBe(true);
   });
 });

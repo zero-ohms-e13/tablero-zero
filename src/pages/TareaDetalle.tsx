@@ -6,7 +6,7 @@ import { Avatar, Boton, Cargando, Chip, ChipFecha, EmptyState, HeaderVino, Sheet
 import { PedirAyuda } from './MiTablero';
 import { RegresarConNota } from './Revisar';
 import {
-  esMia, useAgregarEnlace, useAprobar, useBorrarEvidencia, useAreas, useAvanceMetas, useComentar, useMarcarPaso, useMembresias, useMetas,
+  esMia, useAgregarEnlace, useAprobar, useBorrarEvidencia, useAreas, useAvanceMetas, useComentar, useMarcarPaso, useMembresias, useMetas, useSubareas,
   useMoverEstado, usePedirAyuda, usePerfiles, useRegresar, useSubirFoto, useTareaDetalle,
 } from '../lib/datos';
 import { chipFecha, haceCuanto } from '../lib/fechas';
@@ -18,6 +18,7 @@ export default function TareaDetalle() {
   const { perfil, esCoach, esTutor, areasLider } = useSesion();
   const q = useTareaDetalle(id);
   const { data: areas = [] } = useAreas();
+  const { data: subareas = [] } = useSubareas();
   const { data: perfiles = [] } = usePerfiles();
   const { data: metas = [] } = useMetas();
   const { data: avance = [] } = useAvanceMetas();
@@ -54,6 +55,7 @@ export default function TareaDetalle() {
   const { evidencias, firmadas, comentarios, historial } = q.data!;
 
   const area = areas.find((a) => a.id === t.area_id);
+  const subarea = subareas.find((s) => s.id === t.subarea_id);
   const meta = metas.find((m) => m.id === t.meta_id);
   const am = avance.find((a) => a.meta_id === t.meta_id);
   const gestor = esCoach || areasLider.includes(t.area_id);
@@ -141,7 +143,7 @@ export default function TareaDetalle() {
         <div className="flex flex-wrap items-center gap-2">
           {area && (
             <span className="texto-area inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: area.color }}>
-              <span className="h-2 w-2 rounded-full" style={{ background: area.color }} />{area.nombre}
+              <span className="h-2 w-2 rounded-full" style={{ background: area.color }} />{area.nombre}{subarea ? ` · ${subarea.nombre}` : ''}
             </span>
           )}
           <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: area?.color_claro, color: area?.color }}>{ETIQUETA_ESTADO[t.estado]}</span>

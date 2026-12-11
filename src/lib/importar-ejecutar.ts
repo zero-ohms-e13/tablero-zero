@@ -8,7 +8,7 @@
 // Idempotente: ids estables por fila; repetir la carga no duplica. Una fila que falla no detiene las demás.
 // Registro: solo campos definidos (claves de fila, nombres de lo creado y un código de error); nunca
 // contraseñas ni mensajes crudos. Si el registro falla a mitad, la carga sigue y las fichas se muestran igual.
-import { idEstable, solicitudCuenta, type Existentes, type Plan } from './importar';
+import { idEstable, llaveSubarea, solicitudCuenta, type Existentes, type Plan } from './importar';
 import type { Ficha } from './datos';
 
 export type CuentaCreada = { usuario_id: string; usuario: string; rol: string };
@@ -16,6 +16,10 @@ export type Deps = {
   crearArea: (a: { nombre: string; color: string; color_claro: string; icono: string; orden: number }) => Promise<string>;
   crearCuenta: (cuerpo: Record<string, unknown>) => Promise<{ fichas: Ficha[]; ya_creadas?: CuentaCreada[] }>;
   asignar: (usuario_id: string, area_id: string, es_lider: boolean) => Promise<void>;
+  /** Crea la subárea (o devuelve la que ya existe con ese nombre en el área). */
+  crearSubarea: (s: { area_id: string; nombre: string; orden: number }) => Promise<string>;
+  /** Pone al integrante en una subárea de su área. */
+  ponerSubarea: (usuario_id: string, area_id: string, subarea_id: string) => Promise<void>;
   vincularTutor: (tutor_id: string, alumno_id: string) => Promise<void>;
   guardarTarea: (p: Record<string, unknown>) => Promise<void>;
   existentes: () => Promise<Existentes>;
@@ -25,7 +29,7 @@ export type Etapa = 'areas' | 'cuentas' | 'tutorias' | 'tareas';
 export type Avance = { etapa: Etapa; hechas: number; total: number };
 export type Resultado = {
   fichas: Ficha[];
-  creados: { areas: string[]; cuentas: string[]; asignaciones: string[]; tutorias: string[]; tareas: string[] };
+  creados: { areas: string[]; subareas: string[]; cuentas: string[]; asignaciones: string[]; tutorias: string[]; tareas: string[] };
   /** cuentas que ya se habían creado en un intento anterior (sin ficha: se reinicia su contraseña en Cuentas) */
   recuperadas: string[];
   fallos: { etapa: Etapa; clave: string; mensaje: string }[];
@@ -51,7 +55,7 @@ export function codigoError(mensaje: string): string {
 
 export async function ejecutar(plan: Plan, deps: Deps, avance: (a: Avance) => void = () => {}): Promise<Resultado> {
   if (plan.bloquea) throw new Error('La hoja tiene errores: corrígelos antes de cargar.');
-  const r: Resultado = { fichas: [], creados: { areas: [], cuentas: [], asignaciones: [], tutorias: [], tareas: [] }, recuperadas: [], fallos: [], filas: [], registroFallo: false };
+  const r: Resultado = { fichas: [], creados: { areas: [], subareas: [], cuentas: [], asignaciones: [], tutorias: [], tareas: [] }, recuperadas: [], fallos: [], filas: [], registroFallo: false };
   const falla = (etapa: Etapa, clave: string, e: unknown) => r.fallos.push({ etapa, clave, mensaje: (e as Error)?.message ?? String(e) });
   // El primer registro sí es obligatorio (aún no se creó nada); los siguientes no detienen la carga.
   await deps.registrar('en_curso', {});
@@ -87,7 +91,26 @@ export async function ejecutar(plan: Plan, deps: Deps, avance: (a: Avance) => vo
     // Áreas de la app nombradas directamente en otras pestañas
     for (const x of ex.areas) if (!areaId.has(x.nombre.toUpperCase())) areaId.set(x.nombre.toUpperCase(), x.id);
     const idDeArea = (clave: string) => areaId.get(clave.toUpperCase());
-    await registrar('en_curso', { areas: r.creados.areas, filas: r.filas });
+
+    // Subáreas (dentro de la etapa de áreas): las que ya existen se reusan; un reintento no las duplica.
+    const subId = new Map<string, string>(); // llaveSubarea → id
+    for (const s of plan.subareas ?? []) if (s.id) subId.set(llaveSubarea(s.clave_area, s.nombre), s.id);
+    for (const s of (plan.subareas ?? []).filter((x) => x.estado === 'nueva')) {
+      try {
+        const aid = idDeArea(s.clave_area);
+        if (!aid) throw new Error('Falta el área (no se creó en la etapa anterior).');
+        const ya = ex.subareas?.find((x) => x.area_id === aid && llaveSubarea(s.clave_area, x.nombre) === llaveSubarea(s.clave_area, s.nombre));
+        const orden = (ex.subareas ?? []).filter((x) => x.area_id === aid).length + subId.size + 1;
+        const id = ya?.id ?? (await deps.crearSubarea({ area_id: aid, nombre: s.nombre, orden }));
+        subId.set(llaveSubarea(s.clave_area, s.nombre), id);
+        if (!ya) r.creados.subareas.push(s.nombre);
+        r.filas.push(`subarea:${s.clave_area}/${s.nombre}:${ya ? 'existia' : 'creada'}:${id}`);
+      } catch (e) {
+        falla('areas', `${s.clave_area}/${s.nombre}`, e);
+      }
+    }
+    const idDeSub = (claveArea: string, nombre?: string) => (nombre ? subId.get(llaveSubarea(claveArea, nombre)) : undefined);
+    await registrar('en_curso', { areas: r.creados.areas, subareas: r.creados.subareas, filas: r.filas });
 
     // ---------- Cuentas: el id sale SOLO de la respuesta del servidor ----------
     const personaId = new Map<string, string>(); // clave → id
@@ -141,6 +164,20 @@ export async function ejecutar(plan: Plan, deps: Deps, avance: (a: Avance) => vo
         falla('cuentas', `${a.clave_persona}/${a.clave_area}`, e);
       }
     }
+    // Subárea de cada integrante (también los recién creados: admin-accounts solo pone el área).
+    for (const a of plan.asignaciones.filter((x) => x.subarea && (x.estado === 'nueva' || x.estado === 'cambio'))) {
+      const uid = personaId.get(a.clave_persona.toUpperCase());
+      const aid = idDeArea(a.clave_area);
+      const sid = idDeSub(a.clave_area, a.subarea);
+      try {
+        if (!uid || !aid) throw new Error('Falta la persona o el área.');
+        if (!sid) throw new Error('Falta la subárea (no se creó).');
+        await deps.ponerSubarea(uid, aid, sid);
+        r.filas.push(`subarea_integrante:${a.clave_persona}/${a.clave_area}:puesta`);
+      } catch (e) {
+        falla('cuentas', `${a.clave_persona}/${a.clave_area}/${a.subarea}`, e);
+      }
+    }
     await registrar('en_curso', { cuentas: r.creados.cuentas, asignaciones: r.creados.asignaciones, recuperadas: r.recuperadas, filas: r.filas });
 
     etapa = 'tutorias';
@@ -190,9 +227,11 @@ export async function ejecutar(plan: Plan, deps: Deps, avance: (a: Avance) => vo
         const responsables = t.responsables.map((c) => personaId.get(c.toUpperCase()));
         if (!area_id) throw new Error('Su área no quedó creada.');
         if (responsables.some((x) => !x)) throw new Error('Algún responsable no quedó creado.');
+        const subarea_id = idDeSub(t.clave_area, t.subarea) ?? null;
+        if (t.subarea && !subarea_id) throw new Error('Su subárea no quedó creada.');
         await deps.guardarTarea({
           id: t.id, nueva: true, guardado: await idEstable(`guardado|${t.id}`), titulo: t.titulo, para_que_sirve: t.para_que_sirve,
-          area_id, meta_id: null, robot: t.robot, fecha_limite: t.fecha_limite, herramienta_url: null, responsables,
+          area_id, subarea_id, meta_id: null, robot: t.robot, fecha_limite: t.fecha_limite, herramienta_url: null, responsables,
           pasos: await Promise.all(t.pasos.map(async (texto, n) => ({ id: await idEstable(`paso|${t.id}|${n}`), texto }))),
         });
         r.creados.tareas.push(t.titulo);

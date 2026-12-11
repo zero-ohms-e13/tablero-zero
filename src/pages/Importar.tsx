@@ -15,16 +15,17 @@ import { useSesion } from '../lib/sesion';
 import { supabase } from '../lib/supabase';
 
 async function leerExistentes(): Promise<Existentes> {
-  const [a, p, m, t, ta] = await Promise.all([
+  const [a, p, m, t, ta, s] = await Promise.all([
     supabase.from('areas').select('id, nombre'),
     supabase.from('profiles').select('id, usuario, nombre_visible, rol_global, activo'),
-    supabase.from('membresias').select('usuario_id, area_id, es_lider'),
+    supabase.from('membresias').select('usuario_id, area_id, es_lider, subarea_id'),
     supabase.from('tutores_alumnos').select('tutor_id, alumno_id'),
     supabase.from('tareas').select('id, titulo, area_id, fecha_limite, robot'),
+    supabase.from('subareas').select('id, area_id, nombre'),
   ]);
-  const e = a.error ?? p.error ?? m.error ?? t.error ?? ta.error;
+  const e = a.error ?? p.error ?? m.error ?? t.error ?? ta.error ?? s.error;
   if (e) throw new Error(e.message);
-  return { areas: a.data!, perfiles: p.data!, membresias: m.data!, tutorias: t.data!, tareas: ta.data! };
+  return { areas: a.data!, perfiles: p.data!, membresias: m.data!, tutorias: t.data!, tareas: ta.data!, subareas: s.data! };
 }
 
 const OPCIONES: OpcionesRevision = {
@@ -37,11 +38,11 @@ const OPCIONES: OpcionesRevision = {
 };
 
 const EJEMPLO: Record<keyof Hoja, string[][]> = {
-  areas: [['PROG', 'Programación', 'Código y autonomía'], ['MEC', 'Mecánica', '']],
+  areas: [['PROG', 'Programación', 'Código y autonomía'], ['MEC', 'Mecánica', ''], ['LOG', 'Logística', 'Se divide en subáreas']],
   cuentas: [['ALU-01', 'Ana López', 'ana.l', 'alumno'], ['ALU-02', 'Diego Pérez', '', 'alumno'], ['TUT-01', 'Familia de Ana', '', 'tutor']],
-  asignaciones: [['ALU-01', 'PROG', 'lider'], ['ALU-02', 'MEC', '']],
+  asignaciones: [['ALU-01', 'PROG', 'lider', ''], ['ALU-02', 'MEC', '', ''], ['ALU-02', 'LOG', '', 'Redes Sociales']],
   tutorias: [['TUT-01', 'ALU-01']],
-  tareas: [['TAR-01', 'Calibrar el sensor de color', 'PROG', 'ALU-01', '2026-12-05', 'VEX', 'Para el autónomo', 'Medir; Ajustar; Probar'], ['TAR-02', 'Armar el chasis', 'MEC', 'ALU-02', '2026-12-10 18:00', 'Ambos', '', '']],
+  tareas: [['TAR-01', 'Calibrar el sensor de color', 'PROG', 'ALU-01', '2026-12-05', 'VEX', 'Para el autónomo', 'Medir; Ajustar; Probar', ''], ['TAR-02', 'Armar el chasis', 'MEC', 'ALU-02', '2026-12-10 18:00', 'Ambos', '', '', ''], ['TAR-03', 'Publicar el avance del robot', 'LOG', 'ALU-02', '2026-12-12', 'FTC', '', '', 'Redes Sociales']],
 };
 
 async function descargarPlantilla() {
@@ -124,6 +125,22 @@ export default function Importar() {
           if (e || !data?.id) throw new Error(e?.message ?? 'No se pudo crear el área.');
           return data.id as string;
         },
+        crearSubarea: async (x) => {
+          const { data, error: e } = await supabase.from('subareas').insert(x).select('id').single();
+          if (e?.code === '23505') {
+            // Ya existe con ese nombre en el área (otra pestaña o un reintento): se usa esa
+            const { data: ya } = await supabase.from('subareas').select('id, nombre').eq('area_id', x.area_id);
+            const misma = ya?.find((y) => y.nombre.trim().toLowerCase() === x.nombre.trim().toLowerCase());
+            if (misma?.id) return misma.id as string;
+          }
+          if (e || !data?.id) throw new Error(e?.message ?? 'No se pudo crear la subárea.');
+          return data.id as string;
+        },
+        ponerSubarea: async (usuario_id, area_id, subarea_id) => {
+          const { data, error: e } = await supabase.from('membresias').update({ subarea_id }).eq('usuario_id', usuario_id).eq('area_id', area_id).select('usuario_id');
+          if (e) throw new Error(e.message);
+          if (!data?.length) throw new Error('No se encontró su asignación al área.');
+        },
         crearCuenta: (cuerpo) => admin<{ fichas: Ficha[]; ya_creadas?: CuentaCreada[] }>(cuerpo),
         asignar: async (usuario_id, area_id, es_lider) => {
           const { error: e } = await supabase.from('membresias').upsert({ usuario_id, area_id, es_lider });
@@ -156,7 +173,7 @@ export default function Importar() {
   }
 
   const n = plan ? conteo(plan) : null;
-  const porCrear = n ? n.areas.nueva + n.cuentas.nueva + n.asignaciones.nueva + n.asignaciones.cambio + n.tutorias.nueva + n.tareas.nueva : 0;
+  const porCrear = n ? n.areas.nueva + n.subareas.nueva + n.cuentas.nueva + n.asignaciones.nueva + n.asignaciones.cambio + n.tutorias.nueva + n.tareas.nueva : 0;
   const graves = plan?.problemas.filter((p) => p.grave) ?? [];
   const avisos = plan?.problemas.filter((p) => !p.grave) ?? [];
 
@@ -190,7 +207,7 @@ export default function Importar() {
         <section className="flex max-w-3xl flex-col gap-3" aria-label="Revisión">
           <h2 className="m-0 font-titulo text-[19px] font-bold text-vino">Revisión de «{archivo}»</h2>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {([['Áreas', n.areas], ['Cuentas', n.cuentas], ['Asignaciones', n.asignaciones], ['Tutorías', n.tutorias], ['Tareas', n.tareas]] as const).map(([t, c]) => (
+            {([['Áreas', n.areas], ...(plan?.subareas.length ? [['Subáreas', n.subareas] as const] : []), ['Cuentas', n.cuentas], ['Asignaciones', n.asignaciones], ['Tutorías', n.tutorias], ['Tareas', n.tareas]] as const).map(([t, c]) => (
               <div key={t} className="flex flex-col gap-0.5 rounded-campo border border-linea bg-white px-3 py-2.5">
                 <strong className="text-sm text-vino">{t}</strong>
                 <span className="text-xs text-tinta-2">{nuevas(c.nueva, 'nueva', 'nuevas')} · {c.existente} ya {c.existente === 1 ? 'existe' : 'existen'}</span>
@@ -232,7 +249,7 @@ export default function Importar() {
           {resultado && (
             <div className="flex flex-col gap-2 rounded-tarjeta border border-linea bg-white p-3.5 text-sm">
               <strong className="text-vino">Resultado de la carga</strong>
-              <span>Áreas: {resultado.creados.areas.length} · Cuentas: {resultado.creados.cuentas.length} · Asignaciones: {resultado.creados.asignaciones.length} · Tutorías: {resultado.creados.tutorias.length} · Tareas: {resultado.creados.tareas.length}</span>
+              <span>Áreas: {resultado.creados.areas.length}{resultado.creados.subareas.length ? ` · Subáreas: ${resultado.creados.subareas.length}` : ''} · Cuentas: {resultado.creados.cuentas.length} · Asignaciones: {resultado.creados.asignaciones.length} · Tutorías: {resultado.creados.tutorias.length} · Tareas: {resultado.creados.tareas.length}</span>
               {resultado.recuperadas.length > 0 && (
                 <span className="text-tinta-2">Ya se habían creado en un intento anterior: {resultado.recuperadas.join(', ')}. Su ficha no se vuelve a mostrar; si no la anotaste, usa «Reiniciar contraseña» en Cuentas.</span>
               )}
@@ -257,6 +274,7 @@ export default function Importar() {
         {n && (
           <ul className="m-0 flex flex-col gap-1 pl-5 text-sm">
             <li>{nuevas(n.areas.nueva, 'área nueva', 'áreas nuevas')}</li>
+            {n.subareas.nueva > 0 && <li>{nuevas(n.subareas.nueva, 'subárea nueva', 'subáreas nuevas')}</li>}
             <li>{nuevas(n.cuentas.nueva, 'cuenta nueva', 'cuentas nuevas')} (con su ficha y contraseña temporal)</li>
             {n.asignaciones.nueva + n.asignaciones.cambio > 0 && <li>{nuevas(n.asignaciones.nueva + n.asignaciones.cambio, 'asignación de área', 'asignaciones de área')} en cuentas que ya existen</li>}
             <li>{nuevas(n.tutorias.nueva, 'vínculo de tutoría', 'vínculos de tutoría')}</li>
