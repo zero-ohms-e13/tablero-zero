@@ -41,11 +41,11 @@ export default function TareaDetalle() {
   const [quitar, setQuitar] = useState<Evidencia | null>(null);
 
   const volver = esTutor ? '/familia' : esCoach ? '/coach' : '/';
-  if (q.isLoading) return <div className="mx-auto max-w-[480px]"><HeaderVino titulo="Tarea" atras={volver} /><Cargando /></div>;
+  if (q.isLoading) return <div className="mx-auto max-w-[480px] md:max-w-[860px]"><HeaderVino titulo="Tarea" atras={volver} /><Cargando /></div>;
   const t = q.data?.tarea;
   if (!t || !perfil) {
     return (
-      <div className="mx-auto max-w-[480px]">
+      <div className="mx-auto max-w-[480px] md:max-w-[860px]">
         <HeaderVino titulo="Tarea" atras={volver} />
         <div className="m-4"><EmptyState titulo="No encontramos esta tarea" texto="Puede que la hayan borrado o que no sea de tu área." accion={<Link to={volver} className="font-semibold">Regresar</Link>} /></div>
       </div>
@@ -127,7 +127,7 @@ export default function TareaDetalle() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-fondo" style={{ paddingBottom: trabaja && !hecha ? 96 : 24 }}>
+    <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-fondo md:max-w-[860px]" style={{ paddingBottom: trabaja && !hecha ? 96 : 24 }}>
       <HeaderVino
         titulo={t.titulo}
         subtitulo={`${ROBOT_NOMBRE[t.robot]} · ${hecha ? 'hecha' : !t.fecha_limite ? 'sin fecha' : fechaTxt.startsWith('venció') ? fechaTxt : `vence ${fechaTxt.toLowerCase()}`}`}
@@ -299,7 +299,7 @@ export default function TareaDetalle() {
       </section>
 
       {trabaja && !hecha && (mia || t.estado === 'en_revision') && (
-        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] gap-2 border-t border-linea bg-white px-4 pt-3" style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom))' }}>
+        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] md:max-w-[860px] gap-2 border-t border-linea bg-white px-4 pt-3" style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom))' }}>
           {gestor && t.estado === 'en_revision' ? (
             <>
               <Boton variante="secundario" onClick={() => setVerRegresar(true)}>Regresar con nota</Boton>

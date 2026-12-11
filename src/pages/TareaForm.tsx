@@ -58,7 +58,7 @@ export default function TareaForm() {
   }, [f, membresias, perfiles, carga]);
 
   if (!esCoach && areasLider.length === 0) return <Navigate to="/" replace />;
-  if (!f) return <div className="mx-auto max-w-[480px]"><HeaderVino titulo={id ? 'Editar tarea' : 'Nueva tarea'} atras="/area" /><Cargando /></div>;
+  if (!f) return <div className="mx-auto max-w-[480px] md:max-w-[860px]"><HeaderVino titulo={id ? 'Editar tarea' : 'Nueva tarea'} atras="/area" /><Cargando /></div>;
 
   const area = areas.find((a) => a.id === f.area_id);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => (x ? { ...x, [k]: v } : x));
@@ -101,7 +101,7 @@ export default function TareaForm() {
   );
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-fondo pb-28">
+    <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-fondo pb-28 md:max-w-[860px]">
       <HeaderVino titulo={id ? 'Editar tarea' : 'Nueva tarea'} subtitulo={area ? `Área de ${area.nombre}` : undefined} atras={id ? `/tarea/${id}` : esCoach ? '/coach' : '/area'} />
       <form id="form-tarea" onSubmit={enviar} noValidate className="mx-4 mt-[18px] flex flex-col gap-[18px]">
         {error && <Alerta>{error}</Alerta>}
@@ -204,7 +204,7 @@ export default function TareaForm() {
         </div>
       </form>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] gap-2 border-t border-linea bg-white px-4 pt-3" style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom))' }}>
+      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] md:max-w-[860px] gap-2 border-t border-linea bg-white px-4 pt-3" style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom))' }}>
         <Boton type="button" variante="secundario" onClick={() => nav(-1)}>Cancelar</Boton>
         <Boton type="submit" form="form-tarea" className="flex-grow" disabled={guardar.isPending}>{guardar.isPending ? 'Guardando…' : id ? 'Guardar cambios' : 'Guardar y asignar'}</Boton>
       </div>
