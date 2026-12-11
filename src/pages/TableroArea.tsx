@@ -10,9 +10,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Battery } from '../components/Battery';
 import { LayoutCoach } from '../components/Coach';
 import { Icon } from '../components/Icon';
+import { GestionSubareas } from '../components/Subareas';
 import { Avatar, Cargando, HeaderVino, useToast } from '../components/ui';
 import { RegresarConNota } from './Revisar';
-import { useAprobar, useAreas, useMembresias, useMoverEstado, usePerfiles, useRegresar, useTareas } from '../lib/datos';
+import { useAprobar, useAreas, useMembresias, useMoverEstado, usePerfiles, useRegresar, useSubareas, useTareas } from '../lib/datos';
 import { chipFecha } from '../lib/fechas';
 import { useSesion } from '../lib/sesion';
 import { ETIQUETA_ESTADO, type Estado, type Perfil, type Robot, type Tarea } from '../lib/tipos';
@@ -34,6 +35,7 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
   const { data: areas = [] } = useAreas();
   const { data: perfiles = [] } = usePerfiles();
   const { data: membresias = [] } = useMembresias();
+  const { data: subareas = [] } = useSubareas();
   const tareasQ = useTareas();
   const qc = useQueryClient();
   const mover = useMoverEstado();
@@ -42,6 +44,9 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
   const toast = useToast();
   const [robot, setRobot] = useState<Robot | 'todos'>('todos');
   const [quien, setQuien] = useState('todos');
+  // 'todas' | id de subárea | 'ninguna' (tareas del área sin subárea)
+  const [sub, setSub] = useState('todas');
+  const [gestionar, setGestionar] = useState(false);
   const [regresando, setRegresando] = useState<{ tarea: Tarea; destino: Estado } | null>(null);
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   const [recienMovida, setRecienMovida] = useState<string | null>(null);
@@ -51,6 +56,12 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
   const permitidas = modo === 'coach' ? areas.map((a) => a.id) : areasLider;
   const areaId = id && permitidas.includes(id) ? id : permitidas[0];
   const area = areas.find((a) => a.id === areaId);
+  const subsArea = subareas.filter((s) => s.area_id === areaId);
+  const nombreSub = (sid?: string | null) => subsArea.find((s) => s.id === sid)?.nombre;
+  // Al cambiar de área (o si borran la subárea elegida) se vuelve a "Todas".
+  useEffect(() => {
+    if (sub !== 'todas' && sub !== 'ninguna' && !subareas.some((s) => s.id === sub && s.area_id === areaId)) setSub('todas');
+  }, [areaId, subareas, sub]);
 
   const sensores = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -61,7 +72,9 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
   const delArea = useMemo(() => (tareasQ.data ?? []).filter((t) => t.area_id === areaId), [tareasQ.data, areaId]);
   const visibles = delArea
     .filter((t) => robot === 'todos' || t.robot === robot || t.robot === 'Ambos')
-    .filter((t) => quien === 'todos' || t.tarea_responsables.some((r) => r.usuario_id === quien));
+    .filter((t) => quien === 'todos' || t.tarea_responsables.some((r) => r.usuario_id === quien))
+    .filter((t) => sub === 'todas' || (sub === 'ninguna' ? !t.subarea_id : t.subarea_id === sub));
+  const nuevaUrl = `/tarea/nueva?area=${areaId}${sub !== 'todas' && sub !== 'ninguna' ? `&subarea=${sub}` : ''}`;
   const equipo = perfiles.filter((p) => membresias.some((m) => m.area_id === areaId && m.usuario_id === p.id));
   const lideres = equipo.filter((p) => membresias.some((m) => m.area_id === areaId && m.usuario_id === p.id && m.es_lider));
   const hechas = delArea.filter((t) => t.estado === 'hecha').length;
@@ -167,7 +180,7 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
           <h1 className="m-0 font-titulo text-[24px] font-bold leading-[1.15] text-vino md:text-[30px]">Tablero de {area?.nombre}</h1>
         </div>
         <Link
-          to={`/tarea/nueva?area=${areaId}`}
+          to={nuevaUrl}
           aria-label="Nueva tarea"
           className="flex h-11 shrink-0 items-center gap-2 rounded-campo bg-vino px-3.5 text-[15px] font-semibold text-crema no-underline transition-transform duration-150 hover:text-crema active:scale-95 md:h-12 md:px-[18px]"
         >
@@ -189,6 +202,33 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
               <Icon name={a.icono} size={18} /> {a.nombre}
             </button>
           ))}
+        </div>
+      )}
+
+      {(subsArea.length > 0 || modo === 'coach') && (
+        <div className="flex flex-col gap-2">
+          {subsArea.length > 0 && (
+            <div role="group" aria-label="Subárea" className="sin-barra -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+              {[{ id: 'todas', nombre: 'Todas' }, ...subsArea, { id: 'ninguna', nombre: 'Sin subárea' }].map((s) => {
+                const n = s.id === 'todas' ? delArea.length : delArea.filter((t) => (s.id === 'ninguna' ? !t.subarea_id : t.subarea_id === s.id)).length;
+                return (
+                  <button
+                    key={s.id}
+                    aria-pressed={sub === s.id}
+                    onClick={() => setSub(s.id)}
+                    className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors duration-200 ${sub === s.id ? 'border border-tinta bg-tinta font-semibold text-white' : 'border border-linea-campo bg-white text-tinta'}`}
+                  >
+                    {s.nombre} <span className="opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {modo === 'coach' && (
+            <button onClick={() => setGestionar(true)} className="self-start bg-transparent p-0 py-1 text-xs font-semibold text-vino underline">
+              {subsArea.length ? 'Editar subáreas' : 'Dividir esta área en subáreas'}
+            </button>
+          )}
         </div>
       )}
 
@@ -245,20 +285,21 @@ export default function TableroArea({ modo }: { modo: 'coach' | 'lider' }) {
             <div className="grid auto-cols-[84%] grid-flow-col gap-3 sm:auto-cols-[46%] md:auto-cols-auto md:grid-flow-row md:grid-cols-[repeat(4,minmax(240px,1fr))] md:gap-3.5">
               {COLUMNAS.map((c) => (
                 <Columna key={c} id={c} titulo={ETIQUETA_ESTADO[c]} n={visibles.filter((t) => t.estado === c).length} pie={c === 'por_hacer' && (
-                  <Link to={`/tarea/nueva?area=${areaId}`} className="flex h-11 items-center justify-center rounded-campo border-2 border-dashed border-[#A88F6A] text-sm font-semibold no-underline transition-colors duration-200 hover:bg-white/60">+ Agregar tarea</Link>
+                  <Link to={nuevaUrl} className="flex h-11 items-center justify-center rounded-campo border-2 border-dashed border-[#A88F6A] text-sm font-semibold no-underline transition-colors duration-200 hover:bg-white/60">+ Agregar tarea</Link>
                 )}>
                   {visibles.filter((t) => t.estado === c).map((t) => (
-                    <Tarjeta key={t.id} tarea={t} responsables={responsablesDe(t)} aterriza={recienMovida === t.id} />
+                    <Tarjeta key={t.id} tarea={t} subarea={sub === 'todas' ? nombreSub(t.subarea_id) : undefined} responsables={responsablesDe(t)} aterriza={recienMovida === t.id} />
                   ))}
                 </Columna>
               ))}
             </div>
           </div>
           <DragOverlay dropAnimation={sinMovimiento() ? null : animacionSoltar}>
-            {tareaArrastrada ? <Tarjeta tarea={tareaArrastrada} responsables={responsablesDe(tareaArrastrada)} flotante /> : null}
+            {tareaArrastrada ? <Tarjeta tarea={tareaArrastrada} subarea={sub === 'todas' ? nombreSub(tareaArrastrada.subarea_id) : undefined} responsables={responsablesDe(tareaArrastrada)} flotante /> : null}
           </DragOverlay>
         </DndContext>
       </section>
+      {modo === 'coach' && <GestionSubareas area={area} abierto={gestionar} onCerrar={() => setGestionar(false)} />}
       <RegresarConNota
         abierto={!!regresando}
         nombre={regresando ? regresando.tarea.tarea_responsables.map((r) => persona(r.usuario_id)?.nombre_visible.split(' ')[0]).filter(Boolean).join(' y ') : ''}
@@ -303,7 +344,7 @@ function Columna({ id, titulo, n, children, pie }: { id: Estado; titulo: string;
   );
 }
 
-function Tarjeta({ tarea, responsables, flotante = false, aterriza = false }: { tarea: Tarea; responsables: Perfil[]; flotante?: boolean; aterriza?: boolean }) {
+function Tarjeta({ tarea, subarea, responsables, flotante = false, aterriza = false }: { tarea: Tarea; subarea?: string; responsables: Perfil[]; flotante?: boolean; aterriza?: boolean }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: tarea.id, disabled: flotante });
   const hecha = tarea.estado === 'hecha';
   const ayuda = tarea.pide_ayuda && !hecha;
@@ -327,7 +368,7 @@ function Tarjeta({ tarea, responsables, flotante = false, aterriza = false }: { 
       className={`flex touch-manipulation select-none flex-col gap-2 rounded-campo p-3 transition-[transform,box-shadow,opacity] duration-200 ease-out [-webkit-touch-callout:none] ${hecha ? 'bg-[#F0D3AE]' : 'bg-white'} ${ayuda ? 'border-2 border-ambar' : 'border border-linea'} ${estado} ${aterriza ? 'aterriza' : ''}`}
     >
       <div className="flex items-center justify-between gap-1.5">
-        <span className="font-mono text-[11px] text-tinta-3">{tarea.robot}</span>
+        <span className="min-w-0 truncate font-mono text-[11px] text-tinta-3">{tarea.robot}{subarea ? ` · ${subarea}` : ''}</span>
         {tarea.fecha_limite && <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${chip}`}>{f.texto}</span>}
       </div>
       {flotante ? (

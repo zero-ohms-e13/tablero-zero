@@ -52,7 +52,7 @@ describe('Importar · revisor', async () => {
     expect(p.bloquea).toBe(false);
     expect(p.problemas).toEqual([]);
     const c0 = { existente: 0, cambio: 0, error: 0 };
-    expect(conteo(p)).toEqual({ areas: { ...c0, nueva: 1 }, cuentas: { ...c0, nueva: 2 }, asignaciones: { ...c0, nueva: 0 }, tutorias: { ...c0, nueva: 1 }, tareas: { ...c0, nueva: 1 } });
+    expect(conteo(p)).toEqual({ areas: { ...c0, nueva: 1 }, subareas: { ...c0, nueva: 0 }, cuentas: { ...c0, nueva: 2 }, asignaciones: { ...c0, nueva: 0 }, tutorias: { ...c0, nueva: 1 }, tareas: { ...c0, nueva: 1 } });
     const diego = p.cuentas[0];
     expect(diego).toMatchObject({ usuario: 'diego.p', rol: 'alumno', membresias: [{ clave_area: 'MEC', es_lider: true }] });
     expect(p.cuentas[1].usuario).toBe('tutor.diego.p'); // a un tutor se le antepone tutor.

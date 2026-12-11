@@ -4,10 +4,10 @@ import { BateriaPorcentaje } from '../components/Battery';
 import { Icon } from '../components/Icon';
 import { Avatar, Cargando, ChipFecha, EmptyState, HeaderVino, PantallaCel, TituloSeccion } from '../components/ui';
 import { PorRevisar } from './Revisar';
-import { cargaPorPersona, useAreas, useMembresias, usePerfiles, useTareas } from '../lib/datos';
+import { cargaPorPersona, useAreas, useMembresias, usePerfiles, useSubareas, useTareas } from '../lib/datos';
 import { enSemana } from '../lib/fechas';
 import { useSesion } from '../lib/sesion';
-import { ETIQUETA_ESTADO, ROBOT_NOMBRE, type Estado, type Perfil, type Tarea } from '../lib/tipos';
+import { ETIQUETA_ESTADO, ROBOT_NOMBRE, type Estado, type Perfil, type Subarea, type Tarea } from '../lib/tipos';
 
 export default function MiArea() {
   const { perfil, misAreas, areasLider, esCoach } = useSesion();
@@ -15,12 +15,16 @@ export default function MiArea() {
   const { data: areas = [] } = useAreas();
   const { data: perfiles = [] } = usePerfiles();
   const { data: membresias = [] } = useMembresias();
+  const { data: subareas = [] } = useSubareas();
   const tareasQ = useTareas();
 
   const opciones = areas.filter((a) => misAreas.includes(a.id));
   const areaId = params.get('a') && misAreas.includes(params.get('a')!) ? params.get('a')! : (areasLider.find((a) => misAreas.includes(a)) ?? misAreas[0]);
   const area = areas.find((a) => a.id === areaId);
   const lider = areasLider.includes(areaId);
+  const subsArea = useMemo(() => subareas.filter((s) => s.area_id === areaId), [subareas, areaId]);
+  const miSub = membresias.find((m) => m.area_id === areaId && m.usuario_id === perfil?.id)?.subarea_id ?? null;
+  const subDe = (uid: string) => subsArea.find((s) => s.id === membresias.find((m) => m.area_id === areaId && m.usuario_id === uid)?.subarea_id)?.nombre;
 
   const tareas = useMemo(() => (tareasQ.data ?? []).filter((t) => t.area_id === areaId), [tareasQ.data, areaId]);
   const equipo = useMemo(() => {
@@ -47,7 +51,7 @@ export default function MiArea() {
 
   return (
     <PantallaCel>
-      <HeaderVino titulo={area?.nombre} subtitulo={`${lider ? 'Eres líder' : 'Integrante'} · ${equipo.length} integrantes`}>
+      <HeaderVino titulo={area?.nombre} subtitulo={`${lider ? 'Eres líder' : 'Integrante'}${miSub && subsArea.some((s) => s.id === miSub) ? ` · ${subsArea.find((s) => s.id === miSub)!.nombre}` : ''} · ${equipo.length} integrantes`}>
         {opciones.length > 1 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Elegir área">
             {opciones.map((a) => (
@@ -71,9 +75,9 @@ export default function MiArea() {
       </HeaderVino>
 
       {tareasQ.isLoading ? <Cargando /> : lider ? (
-        <VistaLider area={areaId} tareas={tareas} piden={piden} porRevisar={porRevisar} equipo={equipo} responsables={responsables} />
+        <VistaLider area={areaId} tareas={tareas} piden={piden} porRevisar={porRevisar} equipo={equipo} responsables={responsables} subDe={subDe} />
       ) : (
-        <VistaIntegrante tareas={tareas} equipo={equipo} responsables={responsables} miId={perfil.id} />
+        <VistaIntegrante key={`${areaId}-${miSub ?? ""}`} tareas={tareas} equipo={equipo} responsables={responsables} miId={perfil.id} subareas={subsArea} miSub={miSub} />
       )}
 
       {lider && (
@@ -97,8 +101,8 @@ function Dato({ n, t, resaltar }: { n: number; t: string; resaltar?: boolean }) 
   );
 }
 
-function VistaLider({ area, tareas, piden, porRevisar, equipo, responsables }: {
-  area: string; tareas: Tarea[]; piden: Tarea[]; porRevisar: Tarea[]; equipo: Perfil[]; responsables: (t: Tarea) => Perfil[];
+function VistaLider({ area, tareas, piden, porRevisar, equipo, responsables, subDe }: {
+  area: string; tareas: Tarea[]; piden: Tarea[]; porRevisar: Tarea[]; equipo: Perfil[]; responsables: (t: Tarea) => Perfil[]; subDe: (uid: string) => string | undefined;
 }) {
   const { data: areas = [] } = useAreas();
   const a = areas.find((x) => x.id === area);
@@ -146,7 +150,10 @@ function VistaLider({ area, tareas, piden, porRevisar, equipo, responsables }: {
         <div className="flex flex-col rounded-2xl border border-linea bg-white">
           {filas.map((f, i) => (
             <div key={f.p.id} className={`flex min-h-[52px] items-center gap-3 px-3.5 py-3 ${i < filas.length - 1 ? 'border-b border-[#F0E4CC]' : ''}`}>
-              <span className="w-[110px] truncate text-sm font-semibold">{f.p.nombre_visible.split(' ')[0]}</span>
+              <span className="flex w-[110px] min-w-0 flex-col">
+                <span className="truncate text-sm font-semibold">{f.p.nombre_visible.split(' ')[0]}</span>
+                {subDe(f.p.id) && <span className="truncate text-[11px] text-tinta-3">{subDe(f.p.id)}</span>}
+              </span>
               {f.total === 0 ? (
                 <>
                   <span className="flex-grow text-[13px] text-tinta-3">Sin tareas esta semana</span>
@@ -180,10 +187,16 @@ const FILTROS_ESTADO: { v: Estado | 'activas'; t: string }[] = [
 ];
 
 /** Integrante: ve todo su área en solo lectura (quién tiene qué), sin carga de trabajo. */
-function VistaIntegrante({ tareas, equipo, responsables, miId }: { tareas: Tarea[]; equipo: Perfil[]; responsables: (t: Tarea) => Perfil[]; miId: string }) {
+function VistaIntegrante({ tareas, equipo, responsables, miId, subareas, miSub }: {
+  tareas: Tarea[]; equipo: Perfil[]; responsables: (t: Tarea) => Perfil[]; miId: string; subareas: Subarea[]; miSub: string | null;
+}) {
   const [estado, setEstado] = useState<Estado | 'activas'>('activas');
   const [quien, setQuien] = useState<string>('todos');
+  // Empieza en la subárea del integrante (si tiene); puede ver todo el área.
+  const [sub, setSub] = useState<string>(miSub && subareas.some((s) => s.id === miSub) ? miSub : 'todas');
+  const nombreSub = (sid?: string | null) => subareas.find((s) => s.id === sid)?.nombre;
   const lista = tareas
+    .filter((t) => sub === 'todas' || t.subarea_id === sub)
     .filter((t) => (estado === 'activas' ? t.estado !== 'hecha' : t.estado === estado))
     .filter((t) => quien === 'todos' || (quien === 'sin' ? t.tarea_responsables.length === 0 : t.tarea_responsables.some((r) => r.usuario_id === quien)))
     .sort((a, b) => (a.fecha_limite ?? '9').localeCompare(b.fecha_limite ?? '9'));
@@ -196,6 +209,15 @@ function VistaIntegrante({ tareas, equipo, responsables, miId }: { tareas: Tarea
           <button key={f.v} aria-pressed={estado === f.v} onClick={() => setEstado(f.v)} className={`h-11 shrink-0 rounded-full px-3.5 text-sm ${estado === f.v ? 'border-0 bg-vino font-semibold text-crema' : 'border border-linea-campo bg-white text-tinta'}`}>{f.t}</button>
         ))}
       </div>
+      {subareas.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="filtro-subarea" className="text-[13px] font-semibold text-vino">Subárea</label>
+          <select id="filtro-subarea" value={sub} onChange={(e) => setSub(e.target.value)} className="box-border h-12 w-full rounded-campo border-2 border-linea-campo bg-white px-3.5 text-base">
+            <option value="todas">Toda el área</option>
+            {subareas.map((s) => <option key={s.id} value={s.id}>{s.nombre}{s.id === miSub ? ' (la mía)' : ''}</option>)}
+          </select>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5">
         <label htmlFor="filtro-persona" className="text-[13px] font-semibold text-vino">Persona</label>
         <select id="filtro-persona" value={quien} onChange={(e) => setQuien(e.target.value)} className="box-border h-12 w-full rounded-campo border-2 border-linea-campo bg-white px-3.5 text-base">
@@ -214,7 +236,7 @@ function VistaIntegrante({ tareas, equipo, responsables, miId }: { tareas: Tarea
               <li key={t.id}>
                 <Link to={`/tarea/${t.id}`} className={`flex flex-col gap-2 rounded-2xl border bg-white p-3.5 text-tinta no-underline ${t.pide_ayuda && t.estado !== 'hecha' ? 'border-2 border-ambar' : 'border-linea'}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-tinta-3">{ROBOT_NOMBRE[t.robot]}</span>
+                    <span className="min-w-0 truncate font-mono text-[11px] text-tinta-3">{ROBOT_NOMBRE[t.robot]}{sub === 'todas' && nombreSub(t.subarea_id) ? ` · ${nombreSub(t.subarea_id)}` : ''}</span>
                     <ChipFecha fecha={t.fecha_limite} hecha={t.estado === 'hecha'} />
                   </div>
                   <span className="font-titulo text-base font-semibold leading-[1.25]">{t.titulo}</span>

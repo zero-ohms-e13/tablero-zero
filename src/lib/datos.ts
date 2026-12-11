@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import imageCompression from 'browser-image-compression';
 import { FUNCIONES, supabase } from './supabase';
 import type {
-  Area, AvanceArea, AvanceMeta, Comentario, Competencia, Estado, Evidencia, Historial, Membresia, Meta, Paso, Perfil, Robot, Tarea,
+  Area, AvanceArea, AvanceMeta, Comentario, Competencia, Estado, Evidencia, Historial, Membresia, Meta, Paso, Perfil, Robot, Subarea, Tarea,
 } from './tipos';
 
 const SELECT_TAREA = '*, tarea_responsables(usuario_id), tarea_pasos(*), evidencias(id, tipo)';
@@ -30,6 +30,13 @@ export function traducirError(m: string) {
 // ---------- Lecturas ----------
 export const useAreas = () =>
   useQuery({ queryKey: ['areas'], queryFn: async () => ok(await supabase.from('areas').select('*').order('orden')) as Area[], staleTime: 3600_000 });
+
+export const useSubareas = () =>
+  useQuery({
+    queryKey: ['subareas'],
+    queryFn: async () => ok(await supabase.from('subareas').select('id, area_id, nombre, orden').order('orden').order('nombre')) as Subarea[],
+    staleTime: 3600_000,
+  });
 
 export const usePerfiles = () =>
   useQuery({ queryKey: ['perfiles'], queryFn: async () => ok(await supabase.from('profiles').select('*').order('nombre_visible')) as Perfil[] });
@@ -214,6 +221,7 @@ export type TareaForm = {
   titulo: string;
   para_que_sirve: string;
   area_id: string;
+  subarea_id: string | null;
   meta_id: string | null;
   robot: Robot;
   fecha_limite: string | null;
@@ -237,7 +245,7 @@ export function useGuardarTarea() {
         nueva: !f.id,
         version: f.version ?? null,
         guardado: f.guardado ?? null,
-        titulo: f.titulo.trim(), para_que_sirve: f.para_que_sirve.trim(), area_id: f.area_id, meta_id: f.meta_id,
+        titulo: f.titulo.trim(), para_que_sirve: f.para_que_sirve.trim(), area_id: f.area_id, subarea_id: f.subarea_id, meta_id: f.meta_id,
         robot: f.robot, fecha_limite: f.fecha_limite, herramienta_url: f.herramienta_url?.trim() || null,
         responsables: f.responsables,
         pasos: f.pasos.filter((x) => x.texto.trim()).map((x) => ({ id: x.id, texto: x.texto.trim() })),

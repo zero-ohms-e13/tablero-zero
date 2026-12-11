@@ -10,7 +10,9 @@ export type Hoja = { areas: Fila[]; cuentas: Fila[]; asignaciones: Fila[]; tutor
 export type Existentes = {
   areas: { id: string; nombre: string }[];
   perfiles: { id: string; usuario: string; nombre_visible: string; rol_global: string; activo: boolean }[];
-  membresias: { usuario_id: string; area_id: string; es_lider: boolean }[];
+  membresias: { usuario_id: string; area_id: string; es_lider: boolean; subarea_id?: string | null }[];
+  /** Subáreas que ya existen (opcional: hojas y pruebas viejas no las traen). */
+  subareas?: { id: string; area_id: string; nombre: string }[];
   tutorias: { tutor_id: string; alumno_id: string }[];
   tareas: { id: string; titulo: string; area_id: string; fecha_limite?: string | null; robot?: string }[];
 };
@@ -34,16 +36,18 @@ export type CuentaPlan = {
   recuperada?: { usuario: string };
 };
 /** Alumno ↔ área. 'nueva' en una cuenta nueva se crea junto con la cuenta; 'cambio' = cambia líder/integrante. */
-export type AsignacionPlan = { fila: number; clave_persona: string; clave_area: string; es_lider: boolean; estado: EstadoFila };
+export type AsignacionPlan = { fila: number; clave_persona: string; clave_area: string; es_lider: boolean; estado: EstadoFila; subarea?: string };
+/** Subárea que la hoja nombra (columna "subarea" de Asignaciones o Tareas). 'nueva' = se crea al cargar. */
+export type SubareaPlan = { clave_area: string; nombre: string; estado: 'nueva' | 'existente'; id?: string };
 export type TutoriaPlan = { fila: number; clave_tutor: string; clave_alumno: string; estado: EstadoFila };
 export type TareaPlan = {
   fila: number; clave: string; titulo: string; clave_area: string; robot: 'VEX' | 'FTC' | 'Ambos'; responsables: string[];
-  fecha_limite: string | null; para_que_sirve: string; pasos: string[]; estado: EstadoFila;
+  fecha_limite: string | null; para_que_sirve: string; pasos: string[]; estado: EstadoFila; subarea?: string;
   /** id estable de importación (clave, título y área): repetir la fila no la duplica */
   id: string;
 };
 export type Plan = {
-  areas: AreaPlan[]; cuentas: CuentaPlan[]; asignaciones: AsignacionPlan[]; tutorias: TutoriaPlan[]; tareas: TareaPlan[];
+  areas: AreaPlan[]; subareas: SubareaPlan[]; cuentas: CuentaPlan[]; asignaciones: AsignacionPlan[]; tutorias: TutoriaPlan[]; tareas: TareaPlan[];
   problemas: Problema[];
   /** true si hay algún problema grave: no se puede cargar hasta corregir la hoja */
   bloquea: boolean;
@@ -57,13 +61,13 @@ const ALIAS_PESTANA: Record<string, keyof Hoja> = { areas: 'areas', area: 'areas
 export const COLUMNAS: Record<keyof Hoja, string[]> = {
   areas: ['clave_area', 'nombre', 'descripcion_opcional'],
   cuentas: ['clave_persona', 'nombre_visible', 'usuario_deseado', 'rol'],
-  asignaciones: ['clave_persona', 'clave_area', 'rol_en_area'],
+  asignaciones: ['clave_persona', 'clave_area', 'rol_en_area', 'subarea'],
   tutorias: ['clave_tutor', 'clave_alumno'],
-  tareas: ['clave_tarea', 'titulo', 'clave_area', 'responsables', 'fecha_limite', 'robot', 'descripcion_opcional', 'pasos'],
+  tareas: ['clave_tarea', 'titulo', 'clave_area', 'responsables', 'fecha_limite', 'robot', 'descripcion_opcional', 'pasos', 'subarea'],
 };
 const ALIAS_COLUMNA: Record<string, string> = {
   rol_en_area_si_aplica: 'rol_en_area', descripcion: 'descripcion_opcional', usuario: 'usuario_deseado', nombre: 'nombre',
-  fecha: 'fecha_limite', para_que_sirve: 'descripcion_opcional',
+  fecha: 'fecha_limite', para_que_sirve: 'descripcion_opcional', sub_area: 'subarea', subarea_opcional: 'subarea', equipo: 'subarea',
 };
 
 export function pestanaDe(nombre: string): keyof Hoja | null {
@@ -107,6 +111,8 @@ const CLAVE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,29}$/;
 const ROLES: Record<string, RolCuenta> = { alumno: 'alumno', alumna: 'alumno', estudiante: 'alumno', tutor: 'tutor', tutora: 'tutor', mentor: 'coach_aux', mentora: 'coach_aux', coach_aux: 'coach_aux' };
 const ROBOTS: Record<string, TareaPlan['robot']> = { vex: 'VEX', ftc: 'FTC', ambos: 'Ambos', '': 'Ambos' };
 const normal = (s: string) => clave(s).replace(/_/g, ' ');
+/** Llave de una subárea dentro de su área (sin acentos ni mayúsculas): la misma en la revisión y en la carga. */
+export const llaveSubarea = (claveArea: string, nombre: string) => `${claveArea.toUpperCase()}|${normal(nombre)}`;
 
 /** "2026-12-05" o "2026-12-05 18:30" (hora de Mérida, UTC-6) → ISO. Sin hora: 23:59 de ese día. */
 export function fechaLimite(v: string): string | null | 'invalida' {
@@ -168,6 +174,29 @@ export async function revisar(hoja: Hoja, ex: Existentes, opciones: OpcionesRevi
     // También se acepta el nombre de un área que ya existe en la app (sin tenerla en la pestaña Áreas)
     const ya = ex.areas.find((x) => normal(x.nombre) === normal(c));
     return ya ? ({ fila: 0, clave: c, nombre: ya.nombre, estado: 'existente', id: ya.id } as AreaPlan) : null;
+  };
+
+  // --- Subáreas (las nombra la columna "subarea" de Asignaciones y Tareas) ---
+  const subareas: SubareaPlan[] = [];
+  const porLlaveSub = new Map<string, SubareaPlan>();
+  /** Nombre limpio de la subárea, o null si la celda viene vacía; '' si es inválida (ya se reportó). */
+  const subareaDe = (h: NombreHoja, fila: number, a: AreaPlan | null, celda: string | undefined): string | null => {
+    const nombre = (celda ?? '').replace(/\s+/g, ' ').trim();
+    if (!nombre) return null;
+    if (!a) return '';
+    if (nombre.length < 2 || nombre.length > 40) {
+      mal(h, fila, `La subárea «${nombre}» debe tener de 2 a 40 letras.`);
+      return '';
+    }
+    const k = llaveSubarea(a.clave, nombre);
+    if (!porLlaveSub.has(k)) {
+      const ya = a.id ? ex.subareas?.find((x) => x.area_id === a.id && normal(x.nombre) === normal(nombre)) : undefined;
+      const plan: SubareaPlan = { clave_area: a.clave, nombre: ya?.nombre ?? nombre, estado: ya ? 'existente' : 'nueva', id: ya?.id };
+      porLlaveSub.set(k, plan);
+      subareas.push(plan);
+      if (!ya) mal(h, fila, `Se creará la subárea «${nombre}» en ${a.nombre}.`, false);
+    }
+    return porLlaveSub.get(k)!.nombre;
   };
 
   // --- Cuentas ---
@@ -276,16 +305,22 @@ export async function revisar(hoja: Hoja, ex: Existentes, opciones: OpcionesRevi
     const k = `${p.clave}|${a.clave}`.toUpperCase();
     if (parAsig.has(k)) return mal('Asignaciones', fila, `${p.clave} ya está asignado a ${a.clave} en otra fila; se toma una sola vez.`, false);
     parAsig.add(k);
+    const sub = subareaDe('Asignaciones', fila, a, f.subarea);
+    if (sub === '') return;
     const es_lider = rolArea === 'lider';
     p.membresias.push({ clave_area: a.clave, es_lider });
     let estado: EstadoFila = 'nueva';
     const ya = p.id && a.id ? ex.membresias.find((m) => m.usuario_id === p.id && m.area_id === a.id) : undefined;
-    if (ya && ya.es_lider === es_lider) estado = 'existente';
+    // Celda de subárea vacía = no se toca la subárea que ya tenga.
+    const subYa = ya ? ex.subareas?.find((x) => x.id === ya.subarea_id)?.nombre : undefined;
+    const cambiaSub = !!sub && (!subYa || normal(subYa) !== normal(sub));
+    if (ya && ya.es_lider === es_lider && !cambiaSub) estado = 'existente';
     else if (ya) {
       estado = 'cambio';
-      mal('Asignaciones', fila, `${p.clave} pasa de ${ya.es_lider ? 'líder' : 'integrante'} a ${es_lider ? 'líder' : 'integrante'} en ${a.nombre}.`, false);
+      if (ya.es_lider !== es_lider) mal('Asignaciones', fila, `${p.clave} pasa de ${ya.es_lider ? 'líder' : 'integrante'} a ${es_lider ? 'líder' : 'integrante'} en ${a.nombre}.`, false);
+      if (cambiaSub) mal('Asignaciones', fila, `${p.clave} queda en la subárea ${sub} de ${a.nombre}.`, false);
     }
-    asignaciones.push({ fila, clave_persona: p.clave, clave_area: a.clave, es_lider, estado });
+    asignaciones.push({ fila, clave_persona: p.clave, clave_area: a.clave, es_lider, estado, ...(sub ? { subarea: sub } : {}) });
   });
   for (const p of cuentas) {
     if (p.rol === 'alumno' && p.estado === 'nueva' && p.membresias.length === 0) {
@@ -352,6 +387,8 @@ export async function revisar(hoja: Hoja, ex: Existentes, opciones: OpcionesRevi
       mal('Tareas', fila, `El área ${f.clave_area || '(vacía)'} no está en la pestaña Áreas ni en la app.`);
       estado = 'invalida';
     }
+    const sub = subareaDe('Tareas', fila, a, f.subarea);
+    if (sub === '' && a) estado = 'invalida';
     const robot = ROBOTS[clave(f.robot ?? '')];
     if (!robot) {
       mal('Tareas', fila, `Robot «${f.robot}» no válido: VEX, FTC o Ambos (vacío = Ambos).`);
@@ -394,10 +431,11 @@ export async function revisar(hoja: Hoja, ex: Existentes, opciones: OpcionesRevi
       fila, clave: c, titulo, clave_area: a?.clave ?? (f.clave_area ?? ''), robot: robot ?? 'Ambos', responsables: resp,
       fecha_limite: fecha === 'invalida' ? null : fecha, para_que_sirve: f.descripcion_opcional ?? '',
       pasos: (f.pasos ?? '').split(/[;\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 20), estado,
+      ...(sub ? { subarea: sub } : {}),
     });
   }
 
-  return { areas, cuentas, asignaciones, tutorias, tareas, problemas, bloquea: problemas.some((p) => p.grave) };
+  return { areas, subareas, cuentas, asignaciones, tutorias, tareas, problemas, bloquea: problemas.some((p) => p.grave) };
 }
 
 /** Cuántas filas hay de cada estado, por pestaña. */
@@ -410,7 +448,7 @@ export function conteo(plan: Plan) {
   });
   // Las asignaciones de cuentas nuevas se crean junto con la cuenta: aquí solo cuentan las de cuentas existentes
   const asig = plan.asignaciones.filter((x) => !plan.cuentas.some((c) => c.estado === 'nueva' && c.clave.toUpperCase() === x.clave_persona.toUpperCase()));
-  return { areas: de(plan.areas), cuentas: de(plan.cuentas), asignaciones: de(asig), tutorias: de(plan.tutorias), tareas: de(plan.tareas) };
+  return { areas: de(plan.areas), subareas: de(plan.subareas ?? []), cuentas: de(plan.cuentas), asignaciones: de(asig), tutorias: de(plan.tutorias), tareas: de(plan.tareas) };
 }
 
 /** Id estable a partir de un texto (para que repetir la carga del mismo lote no duplique): UUID con forma v4. */
