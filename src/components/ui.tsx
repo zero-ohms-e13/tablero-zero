@@ -193,18 +193,29 @@ export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
 // ---------- Sheet (diálogo inferior) ----------
 export function Sheet({ abierto, onCerrar, titulo, children }: { abierto: boolean; onCerrar: () => void; titulo: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  // onCerrar suele llegar como función nueva en cada render (al escribir en la hoja). Si el efecto dependiera
+  // de ella, cada tecla devolvía el foco afuera y lo ponía en el primer botón: en celular y tableta el
+  // teclado se escondía con cada letra. Por eso se guarda en una ref y el efecto solo corre al abrir/cerrar.
+  const cerrarRef = useRef(onCerrar);
+  useEffect(() => {
+    cerrarRef.current = onCerrar;
+  });
   useEffect(() => {
     if (!abierto) return;
     const previo = document.activeElement as HTMLElement | null;
-    const t = setTimeout(() => ref.current?.querySelector<HTMLElement>('textarea, input, button')?.focus(), 30);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar();
+    const t = setTimeout(() => {
+      const hoja = ref.current;
+      if (!hoja || hoja.contains(document.activeElement)) return; // ya hay algo enfocado dentro: no se mueve
+      (hoja.querySelector<HTMLElement>('textarea, input:not([type=hidden]), select') ?? hoja.querySelector<HTMLElement>('button'))?.focus();
+    }, 30);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && cerrarRef.current();
     document.addEventListener('keydown', esc);
     return () => {
       clearTimeout(t);
       document.removeEventListener('keydown', esc);
       previo?.focus();
     };
-  }, [abierto, onCerrar]);
+  }, [abierto]);
   // Se queda montado un momento al cerrar para que la hoja baje en lugar de desaparecer de golpe.
   const [montado, setMontado] = useState(abierto);
   useEffect(() => {
